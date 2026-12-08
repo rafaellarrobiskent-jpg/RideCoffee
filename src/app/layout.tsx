@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { SetupBanner } from "@/components/SetupBanner";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { getCurrentUserContext } from "@/lib/auth";
-import { hasSupabaseEnv } from "@/lib/supabase/config";
+import { getPublicSupabaseConfig, hasSupabaseEnv } from "@/lib/supabase/config";
 
 export const metadata: Metadata = {
   title: {
@@ -34,7 +35,9 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  await connection();
   const configured = hasSupabaseEnv();
+  const publicSupabaseConfig = configured ? getPublicSupabaseConfig() : null;
   const ctx = configured ? await getCurrentUserContext() : null;
 
   return (
@@ -48,7 +51,7 @@ export default async function RootLayout({
         />
       </head>
       <body className="min-h-full flex flex-col bg-[#F4EFE8] text-[#2D211B] antialiased">
-        <Providers>
+        <Providers supabaseConfig={publicSupabaseConfig}>
           <SetupBanner configured={configured} />
           <Navbar
             profile={ctx?.profile ?? null}
