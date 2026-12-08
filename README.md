@@ -16,7 +16,7 @@ Independent coffee shop owners can register their own coffee businesses, upload 
 - **Single-Business Cart & Cash Pickup Checkout (`/cart`, `/checkout`)**: Enforces one coffee business per order (with an explicit confirmation prompt before switching stores), validates active promotions, and submits server-validated **Cash upon Pickup** orders.
 - **Live 6-Stage Order Tracking (`/account/orders/[id]`)**: Tracks pickup progress across `Pending` -> `Accepted` -> `Preparing` -> `Ready for Pickup` -> `Completed` (or `Cancelled`) with an immutable `order_status_history` audit trail.
 - **Profile & Permanent Collectible Borders (`/account/profile`, `/account/rewards`)**: Upload profile avatars, collect permanent event reward borders unlocked by completed orders, and equip any owned border.
-- **Unified Account Capability**: Any authenticated account (Email/Password or optional Google OAuth) works as a Customer and can also create/manage independent coffee businesses or accept staff invitations without duplicate accounts.
+- **Unified Account Capability**: Any authenticated account (Email/Password or optional Google/GitHub OAuth) works as a Customer and can also create/manage independent coffee businesses or accept staff invitations without duplicate accounts.
 
 ### 2. Business Owner Portal (`/owner`, `/owner/onboarding`, `/owner/[businessId]/*`)
 - **Multi-Business Workspaces**: Register one or more coffee businesses (activated immediately as `approved` and `is_active = TRUE`) with logo upload, hours, address, and contact details, plus ownership transfer and non-destructive closure.
@@ -77,9 +77,11 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 
 *(Note: SonatCoffee supports three user roles: **Customer**, **Business Owner**, and shop-scoped **Staff**. Business Owners register via `/register` or `/owner/onboarding` using any existing account, and new coffee businesses activate immediately with `business_status = 'approved'` and `is_active = TRUE` — no manual approval step required.)*
 
-### 4. Optional Google OAuth Setup
-1. In **Supabase Dashboard -> Authentication -> Providers -> Google**, enable Google with your Google Cloud OAuth Client ID & Client Secret.
-2. Under **Authentication -> URL Configuration**, add `http://localhost:3000/auth/callback` (and `https://<your-vercel-domain>/auth/callback` in production) to **Redirect URLs**.
+### 4. Optional Google and GitHub OAuth Setup
+1. In **Supabase Dashboard -> Authentication -> Providers**, enable Google and/or GitHub.
+2. For Google, create a Google Cloud OAuth Client ID and secret and enter them in Supabase.
+3. For GitHub, create an OAuth App in GitHub Developer Settings and enter its Client ID and secret in Supabase. Set the GitHub Authorization callback URL to the Supabase callback URL shown in the GitHub provider configuration.
+4. Under **Authentication -> URL Configuration**, add `http://localhost:3000/auth/callback` (and `https://<your-vercel-domain>/auth/callback` in production) to **Redirect URLs**.
 
 ### 5. Verify & Run Locally
 ```bash

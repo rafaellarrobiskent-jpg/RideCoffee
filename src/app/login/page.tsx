@@ -3,7 +3,15 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Coffee, Eye, EyeOff, KeyRound, Loader2, Mail } from "lucide-react";
+import {
+  Coffee,
+  Eye,
+  EyeOff,
+  Github,
+  KeyRound,
+  Loader2,
+  Mail,
+} from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { buildAuthCallbackUrl } from "@/lib/supabase/config";
 import { getDefaultLandingRoute } from "@/lib/domain";
@@ -112,6 +120,32 @@ function LoginFormContent() {
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Google OAuth unavailable."
+      );
+      setOauthLoading(false);
+    }
+  };
+
+  const handleGithubLogin = async () => {
+    setErrorMsg(null);
+    setOauthLoading(true);
+    try {
+      const supabase = createClient();
+      const redirectTo = buildAuthCallbackUrl(safeNext, window.location.origin);
+
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "github",
+        options: { redirectTo },
+      });
+
+      if (error) {
+        setErrorMsg(
+          `GitHub sign-in failed: ${error.message}. Ensure GitHub OAuth provider is configured in Supabase.`
+        );
+        setOauthLoading(false);
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "GitHub OAuth unavailable."
       );
       setOauthLoading(false);
     }
@@ -246,6 +280,20 @@ function LoginFormContent() {
               <span className="text-base font-bold text-[#65432F]">G</span>
             )}
             <span>Continue with Google</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleGithubLogin}
+            disabled={loading || oauthLoading}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#E4D8CA] bg-[#F4EFE8]/50 py-2.5 text-sm font-semibold text-[#2D211B] hover:bg-[#F4EFE8] transition disabled:opacity-60"
+          >
+            {oauthLoading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Github className="h-4 w-4" />
+            )}
+            <span>Continue with GitHub</span>
           </button>
         </form>
 

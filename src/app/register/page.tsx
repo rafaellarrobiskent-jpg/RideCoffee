@@ -7,6 +7,7 @@ import {
   Coffee,
   Eye,
   EyeOff,
+  Github,
   KeyRound,
   Loader2,
   Mail,
@@ -178,6 +179,39 @@ function RegisterFormContent() {
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Google sign-in unavailable."
+      );
+      setOauthLoading(false);
+    }
+  };
+
+  const handleGithubSignUp = async () => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setOauthLoading(true);
+    try {
+      const supabase = createClient();
+      const callbackUrl = new URL("/auth/callback", window.location.origin);
+      if (safeNext) {
+        callbackUrl.searchParams.set("next", safeNext);
+      } else if (accountType === "business_owner") {
+        callbackUrl.searchParams.set("next", "/owner/onboarding");
+      }
+
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "github",
+        options: {
+          redirectTo: callbackUrl.toString(),
+        },
+      });
+      if (error) {
+        setErrorMsg(
+          `GitHub sign-in failed: ${error.message}. Ensure GitHub OAuth is configured in Supabase Auth.`
+        );
+        setOauthLoading(false);
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "GitHub sign-in unavailable."
       );
       setOauthLoading(false);
     }
@@ -425,6 +459,20 @@ function RegisterFormContent() {
               <span className="text-base font-bold text-[#65432F]">G</span>
             )}
             <span>Continue with Google</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleGithubSignUp}
+            disabled={loading || oauthLoading}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#E4D8CA] bg-[#F4EFE8]/50 py-2.5 text-sm font-semibold text-[#2D211B] hover:bg-[#F4EFE8] transition disabled:opacity-60"
+          >
+            {oauthLoading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Github className="h-4 w-4" />
+            )}
+            <span>Continue with GitHub</span>
           </button>
         </form>
 
