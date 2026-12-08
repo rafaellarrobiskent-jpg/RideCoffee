@@ -293,8 +293,8 @@ describe("Auth pages branding and /auth/callback recovery handling", () => {
 
     expect(registerPage).toContain("Create Your RideCoffee Account");
     expect(registerPage).toContain("Continue with Google");
-    expect(registerPage).toContain("Continue with GitHub");
-    expect(registerPage).toContain('provider: "github"');
+    expect(registerPage).toContain('provider: "google"');
+    expect(registerPage).not.toMatch(/github/i);
     expect(registerPage).toContain("data.user.identities.length === 0");
     expect(registerPage).toContain("Email Address *");
     expect(registerPage).toContain('placeholder="you@gmail.com"');
@@ -311,8 +311,8 @@ describe("Auth pages branding and /auth/callback recovery handling", () => {
     expect(loginPage).not.toContain("<datalist");
     expect(loginPage).toContain('href="/forgot-password"');
     expect(loginPage).toContain("Continue with Google");
-    expect(loginPage).toContain("Continue with GitHub");
-    expect(loginPage).toContain('provider: "github"');
+    expect(loginPage).toContain('provider: "google"');
+    expect(loginPage).not.toMatch(/github/i);
     expect(forgotPage).toContain("Email Address *");
     expect(forgotPage).toContain('placeholder="you@gmail.com"');
     expect(forgotPage).not.toContain("yahoo.com");
