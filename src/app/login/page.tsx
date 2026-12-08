@@ -25,6 +25,7 @@ function LoginFormContent() {
   const nextParam = searchParams.get("next");
   const callbackError = searchParams.get("error");
   const resetDone = searchParams.get("reset");
+  const verifiedStatus = searchParams.get("verified");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -32,8 +33,12 @@ function LoginFormContent() {
   const [loading, setLoading] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(
-    callbackError === "auth_callback_failed"
-      ? "Authentication verification failed or the link expired. Please sign in again."
+    callbackError === "confirmation_link_expired"
+      ? "Your RideCoffee confirmation link has expired or was already used. Sign in below if your account is already verified, or register again for a new link."
+      : callbackError === "supabase_not_configured"
+      ? "RideCoffee authentication configuration is incomplete. Please contact the site administrator."
+      : callbackError === "auth_callback_failed"
+      ? "We could not complete verification from that link. Please sign in or request a new link."
       : null
   );
 
@@ -138,6 +143,15 @@ function LoginFormContent() {
             Access your customer orders, coffee shop workspace, or staff portal.
           </p>
         </div>
+
+        {verifiedStatus === "confirmed" && !errorMsg && (
+          <div
+            role="status"
+            className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs sm:text-sm text-emerald-800"
+          >
+            Your email address has been verified! Please sign in with your RideCoffee email and password to continue.
+          </div>
+        )}
 
         {resetDone === "success" && !errorMsg && (
           <div

@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   classifyRecoveryLinkError,
   forgotPasswordSchema,
@@ -13,7 +13,12 @@ import {
   registerSchema,
   resetPasswordSchema,
 } from "../validation";
-import { buildAuthCallbackUrl, getAppBaseUrl } from "../supabase/config";
+import {
+  buildAuthCallbackUrl,
+  getAppBaseUrl,
+  resolveCallbackOrigin,
+  sanitizeNextPath,
+} from "../supabase/config";
 
 const mockCreateServerSupabaseClient = vi.fn();
 
@@ -264,6 +269,11 @@ describe("Registration, login, forgot-password & reset-password schemas", () => 
 describe("Auth pages branding and /auth/callback recovery handling", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("uses RideCoffee branding across signup, login, forgot-password, and reset-password pages", () => {
@@ -294,6 +304,7 @@ describe("Auth pages branding and /auth/callback recovery handling", () => {
     expect(registerPage).toContain("Create Your RideCoffee Account");
     expect(registerPage).toContain("Continue with Google");
     expect(registerPage).toContain('provider: "google"');
+    expect(registerPage).toContain("buildAuthCallbackUrl(");
     expect(registerPage).not.toMatch(/github/i);
     expect(registerPage).toContain("data.user.identities.length === 0");
     expect(registerPage).toContain("Email Address *");
@@ -415,6 +426,274 @@ describe("Auth pages branding and /auth/callback recovery handling", () => {
     expect(validOtpRes.status).toBe(307);
     expect(validOtpRes.headers.get("location")).toBe(
       "http://localhost:3000/reset-password"
+    );
+  });
+
+  it("normalizes protected Vercel preview origins to NEXT_PUBLIC_APP_URL while preserving localhost", () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://ridecoffee.vercel.app");
+
+    // Protected preview / deployment-hash origin normalizes to canonical public URL
+    expect(
+      buildAuthCallbackUrl(
+        "/owner/onboarding",
+        "https://sonat-coffee-git-main-preview123.vercel.app"
+      )
+    ).toBe("https://ridecoffee.vercel.app/auth/callback?next=%2Fowner%2Fonboarding");
+
+    // Localhost always stays localhost for local testing
+    expect(
+      buildAuthCallbackUrl("/owner/onboarding", "http://localhost:3000")
+    ).toBe("http://localhost:3000/auth/callback?next=%2Fowner%2Fonboarding");
+
+    // Forwarded Vercel headers resolve cleanly to canonical Production origin
+    const proxiedReq = new Request("http://127.0.0.1:3000/auth/callback", {
+      headers: {
+        "x-forwarded-host": "sonat-coffee-abc123-team.vercel.app",
+        "x-forwarded-proto": "https",
+      },
+    });
+    expect(resolveCallbackOrigin(proxiedReq)).toBe("https://ridecoffee.vercel.app");
+
+    // Arbitrary / spoofed X-Forwarded-Host headers must never cause open redirects
+    const spoofedOnProd = new Request("https://ridecoffee.vercel.app/auth/callback", {
+      headers: {
+        "x-forwarded-host": "evil.attacker.example",
+        "x-forwarded-proto": "https",
+      },
+    });
+    expect(resolveCallbackOrigin(spoofedOnProd)).toBe("https://ridecoffee.vercel.app");
+
+    const spoofedLocal = new Request("http://127.0.0.1:3000/auth/callback", {
+      headers: {
+        "x-forwarded-host": "evil.attacker.example",
+        "x-forwarded-proto": "https",
+      },
+    });
+    expect(resolveCallbackOrigin(spoofedLocal)).toBe("http://127.0.0.1:3000");
+
+    const spoofedLocalhostOnProd = new Request("https://ridecoffee.vercel.app/auth/callback", {
+      headers: {
+        "x-forwarded-host": "localhost:3000",
+        "x-forwarded-proto": "http",
+      },
+    });
+    expect(resolveCallbackOrigin(spoofedLocalhostOnProd)).toBe(
+      "https://ridecoffee.vercel.app"
+    );
+
+    // Configured custom domain honors matching forwarded host and preserves https
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://app.ridecoffee.com");
+    const customDomainReq = new Request("http://127.0.0.1:3000/auth/callback", {
+      headers: {
+        "x-forwarded-host": "app.ridecoffee.com",
+        "x-forwarded-proto": "http",
+      },
+    });
+    expect(resolveCallbackOrigin(customDomainReq)).toBe("https://app.ridecoffee.com");
+
+    // sanitizeNextPath & buildAuthCallbackUrl block backslash / protocol-relative tricks while keeping invitations
+    expect(sanitizeNextPath("//evil.example")).toBeNull();
+    expect(sanitizeNextPath("/\\evil.example")).toBeNull();
+    expect(sanitizeNextPath("https://evil.example/path")).toBeNull();
+    expect(sanitizeNextPath("/invitations/accept?token=abc")).toBe(
+      "/invitations/accept?token=abc"
+    );
+    expect(
+      buildAuthCallbackUrl("/\\evil.example", "https://app.ridecoffee.com")
+    ).toBe("https://app.ridecoffee.com/auth/callback");
+  });
+
+  it("confirms customer & business-owner signups via token_hash, preserves PKCE Google OAuth, and handles fallback/expired links cleanly", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://ridecoffee.vercel.app");
+
+    const buildMockSupabase = ({
+      accountType = "customer",
+      memberships = [] as Array<Record<string, unknown>>,
+      ownedBusinesses = [] as Array<Record<string, unknown>>,
+      verifyOtp = vi.fn().mockResolvedValue({ error: null }),
+      exchangeCodeForSession = vi.fn().mockResolvedValue({ error: null }),
+      userMetadata = {} as Record<string, unknown>,
+    } = {}) => ({
+      auth: {
+        verifyOtp,
+        exchangeCodeForSession,
+        getUser: vi.fn().mockResolvedValue({
+          data: {
+            user: {
+              id: "user-123",
+              user_metadata: userMetadata,
+            },
+          },
+        }),
+      },
+      rpc: vi.fn().mockResolvedValue({ data: { provisioned: true }, error: null }),
+      from: vi.fn((table: string) => {
+        if (table === "profiles") {
+          return {
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: { account_type: accountType },
+                }),
+              })),
+            })),
+          };
+        }
+        if (table === "business_memberships") {
+          return {
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                eq: vi.fn().mockResolvedValue({ data: memberships }),
+              })),
+            })),
+          };
+        }
+        return {
+          select: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              neq: vi.fn().mockResolvedValue({ data: ownedBusinesses }),
+            })),
+          })),
+        };
+      }),
+    });
+
+    // 1. Customer token_hash confirmation establishes session, grants starter border, and redirects to /account
+    const customerOtp = vi.fn().mockResolvedValue({ error: null });
+    const customerSupabase = buildMockSupabase({
+      accountType: "customer",
+      verifyOtp: customerOtp,
+    });
+    mockCreateServerSupabaseClient.mockResolvedValueOnce(customerSupabase);
+
+    const customerRes = await authCallbackGet(
+      new Request(
+        "https://ridecoffee.vercel.app/auth/callback?token_hash=signup-hash-1&type=signup"
+      )
+    );
+    expect(customerOtp).toHaveBeenCalledWith({
+      token_hash: "signup-hash-1",
+      type: "signup",
+    });
+    expect(customerSupabase.rpc).toHaveBeenCalledWith("ensure_starter_profile_border");
+    expect(customerRes.status).toBe(307);
+    expect(customerRes.headers.get("location")).toBe(
+      "https://ridecoffee.vercel.app/account"
+    );
+
+    // 2. Business Owner without an active shop redirects directly to /owner/onboarding
+    mockCreateServerSupabaseClient.mockResolvedValueOnce(
+      buildMockSupabase({
+        accountType: "business_owner",
+        memberships: [],
+        ownedBusinesses: [],
+      })
+    );
+    const ownerNewRes = await authCallbackGet(
+      new Request(
+        "https://ridecoffee.vercel.app/auth/callback?token_hash=signup-hash-2&type=signup"
+      )
+    );
+    expect(ownerNewRes.status).toBe(307);
+    expect(ownerNewRes.headers.get("location")).toBe(
+      "https://ridecoffee.vercel.app/owner/onboarding"
+    );
+
+    // 3. Business Owner with an existing active shop redirects to that shop's dashboard
+    const BIZ_ID = "99999999-9999-4999-8999-999999999999";
+    mockCreateServerSupabaseClient.mockResolvedValueOnce(
+      buildMockSupabase({
+        accountType: "business_owner",
+        memberships: [
+          {
+            business_id: BIZ_ID,
+            member_role: "owner",
+            is_active: true,
+            business: { id: BIZ_ID, business_status: "approved" },
+          },
+        ],
+      })
+    );
+    const ownerActiveRes = await authCallbackGet(
+      new Request(
+        "https://ridecoffee.vercel.app/auth/callback?token_hash=signup-hash-3&type=signup"
+      )
+    );
+    expect(ownerActiveRes.status).toBe(307);
+    expect(ownerActiveRes.headers.get("location")).toBe(
+      `https://ridecoffee.vercel.app/owner/businesses/${BIZ_ID}/dashboard`
+    );
+
+    // 4. Google OAuth PKCE code exchange & staff invitation next redirect remain preserved
+    const oauthExchange = vi.fn().mockResolvedValue({ error: null });
+    mockCreateServerSupabaseClient.mockResolvedValueOnce(
+      buildMockSupabase({
+        exchangeCodeForSession: oauthExchange,
+      })
+    );
+    const oauthRes = await authCallbackGet(
+      new Request(
+        "https://ridecoffee.vercel.app/auth/callback?code=oauth-pkce-code&next=%2Finvitations%2Faccept%3Ftoken%3Dabc"
+      )
+    );
+    expect(oauthExchange).toHaveBeenCalledWith("oauth-pkce-code");
+    expect(oauthRes.status).toBe(307);
+    expect(oauthRes.headers.get("location")).toBe(
+      "https://ridecoffee.vercel.app/invitations/accept?token=abc"
+    );
+
+    // 5. Missing PKCE code verifier (cross-browser signup email click) redirects cleanly to /login?verified=confirmed
+    mockCreateServerSupabaseClient.mockResolvedValueOnce({
+      auth: {
+        exchangeCodeForSession: vi.fn().mockResolvedValue({
+          error: {
+            code: "pkce_code_verifier_not_found",
+            message: "both auth code and code verifier should be non-empty",
+          },
+        }),
+      },
+    });
+    const pkceFallbackRes = await authCallbackGet(
+      new Request("https://ridecoffee.vercel.app/auth/callback?code=cross-browser-code")
+    );
+    expect(pkceFallbackRes.status).toBe(307);
+    expect(pkceFallbackRes.headers.get("location")).toBe(
+      "https://ridecoffee.vercel.app/login?verified=confirmed"
+    );
+
+    // 6. Expired/already-used confirmation token redirects to /login?error=confirmation_link_expired without leaking token
+    mockCreateServerSupabaseClient.mockResolvedValueOnce({
+      auth: {
+        verifyOtp: vi.fn().mockResolvedValue({
+          error: {
+            code: "otp_expired",
+            message: "Email link is invalid or has expired",
+          },
+        }),
+      },
+    });
+    const expiredConfirmRes = await authCallbackGet(
+      new Request(
+        "https://ridecoffee.vercel.app/auth/callback?token_hash=secret-token-value&type=signup"
+      )
+    );
+    expect(expiredConfirmRes.status).toBe(307);
+    const expiredLoc = expiredConfirmRes.headers.get("location") ?? "";
+    expect(expiredLoc).toBe(
+      "https://ridecoffee.vercel.app/login?error=confirmation_link_expired"
+    );
+    expect(expiredLoc).not.toContain("secret-token-value");
+
+    // 7. Malicious next=/\evil.example or //evil.example cannot bypass safeNext open-redirect checks
+    mockCreateServerSupabaseClient.mockResolvedValueOnce(buildMockSupabase({}));
+    const evilNextRes = await authCallbackGet(
+      new Request(
+        "https://ridecoffee.vercel.app/auth/callback?token_hash=signup-hash-4&type=signup&next=%2F%5Cevil.example"
+      )
+    );
+    expect(evilNextRes.status).toBe(307);
+    expect(evilNextRes.headers.get("location")).toBe(
+      "https://ridecoffee.vercel.app/account"
     );
   });
 });

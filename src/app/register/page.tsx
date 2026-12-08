@@ -15,6 +15,7 @@ import {
   User,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { buildAuthCallbackUrl } from "@/lib/supabase/config";
 import {
   formatRegistrationAuthError,
   registerSchema,
@@ -80,12 +81,13 @@ function RegisterFormContent() {
     setLoading(true);
     try {
       const supabase = createClient();
-      const callbackUrl = new URL("/auth/callback", window.location.origin);
-      if (safeNext) {
-        callbackUrl.searchParams.set("next", safeNext);
-      } else if (accountType === "business_owner") {
-        callbackUrl.searchParams.set("next", "/owner/onboarding");
-      }
+      const nextTarget =
+        safeNext ??
+        (accountType === "business_owner" ? "/owner/onboarding" : null);
+      const emailRedirectTo = buildAuthCallbackUrl(
+        nextTarget,
+        window.location.origin
+      );
 
       const { data, error } = await supabase.auth.signUp({
         email: cleanEmail,
@@ -95,7 +97,7 @@ function RegisterFormContent() {
             full_name: cleanFullName,
             account_type: accountType,
           },
-          emailRedirectTo: callbackUrl.toString(),
+          emailRedirectTo,
         },
       });
 
@@ -156,17 +158,18 @@ function RegisterFormContent() {
     setOauthLoading(true);
     try {
       const supabase = createClient();
-      const callbackUrl = new URL("/auth/callback", window.location.origin);
-      if (safeNext) {
-        callbackUrl.searchParams.set("next", safeNext);
-      } else if (accountType === "business_owner") {
-        callbackUrl.searchParams.set("next", "/owner/onboarding");
-      }
+      const nextTarget =
+        safeNext ??
+        (accountType === "business_owner" ? "/owner/onboarding" : null);
+      const redirectTo = buildAuthCallbackUrl(
+        nextTarget,
+        window.location.origin
+      );
 
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
-          redirectTo: callbackUrl.toString(),
+          redirectTo,
         },
       });
       if (error) {
