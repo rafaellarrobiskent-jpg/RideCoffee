@@ -1,0 +1,346 @@
+// ============================================================================
+// SONATCOFFEE MULTI-BUSINESS PLATFORM — CROW'S FOOT ERD (DBML for dbdiagram.io)
+// ============================================================================
+
+Project SonatCoffeePlatform {
+  database_type: 'PostgreSQL'
+  Note: 'Multi-Business Coffee Shop Ordering & Management Platform (23 Normalized 3NF Tables)'
+}
+
+Table profiles {
+  id uuid [pk, note: 'FK -> auth.users(id) ON DELETE CASCADE']
+  full_name varchar(100) [not null]
+  email varchar(255) [unique]
+  phone_number varchar(20)
+  avatar_url text
+  account_type varchar(20) [not null, default: 'customer', note: 'customer | business_owner']
+  equipped_border_id uuid
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table businesses {
+  id uuid [pk]
+  owner_id uuid [not null, ref: > profiles.id]
+  name varchar(120) [not null]
+  slug varchar(120) [unique, not null]
+  description text
+  business_type varchar(60) [not null]
+  logo_url text
+  address text [not null]
+  contact_number varchar(30) [not null]
+  email varchar(255) [not null]
+  operating_hours varchar(150) [not null]
+  business_status varchar(20) [not null, default: 'approved', note: 'pending | approved | rejected | suspended | closed']
+  rejection_reason text
+  reviewed_by uuid [ref: > profiles.id]
+  reviewed_at timestamptz
+  is_active boolean [not null, default: true]
+  closed_at timestamptz
+  closed_by uuid [ref: > profiles.id]
+  closure_reason text
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table business_memberships {
+  id uuid [pk]
+  business_id uuid [not null, ref: > businesses.id]
+  user_id uuid [not null, ref: > profiles.id]
+  member_role varchar(20) [not null, note: 'owner | manager | barista | staff']
+  is_active boolean [not null, default: true]
+  invited_by uuid [ref: > profiles.id]
+  joined_at timestamptz [not null]
+  indexes {
+    (business_id, user_id) [unique]
+  }
+}
+
+Table staff_invitations {
+  id uuid [pk]
+  business_id uuid [not null, ref: > businesses.id]
+  invited_email varchar(255) [not null]
+  invited_role varchar(20) [not null, note: 'manager | barista | staff']
+  token_hash text [unique, not null]
+  status varchar(20) [not null, default: 'pending', note: 'pending | accepted | revoked | expired']
+  invited_by uuid [not null, ref: > profiles.id]
+  accepted_by uuid [ref: > profiles.id]
+  expires_at timestamptz [not null]
+  created_at timestamptz [not null]
+  accepted_at timestamptz
+}
+
+Table categories {
+  id uuid [pk]
+  business_id uuid [not null, ref: > businesses.id]
+  name varchar(80) [not null]
+  description text
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null]
+  indexes {
+    (business_id, name) [unique]
+    (id, business_id) [unique]
+  }
+}
+
+Table events {
+  id uuid [pk]
+  business_id uuid [not null, ref: > businesses.id]
+  title varchar(120) [not null]
+  description text
+  banner_url text
+  start_date timestamptz [not null]
+  end_date timestamptz [not null]
+  event_status varchar(20) [not null, default: 'draft', note: 'draft | published | archived']
+  created_by uuid [ref: > profiles.id]
+  created_at timestamptz [not null]
+  indexes {
+    (id, business_id) [unique]
+  }
+}
+
+Table products {
+  id uuid [pk]
+  business_id uuid [not null, ref: > businesses.id]
+  category_id uuid [not null]
+  event_id uuid
+  name varchar(120) [not null]
+  description text
+  image_url text
+  is_available boolean [not null, default: true]
+  is_featured boolean [not null, default: false]
+  requires_inventory boolean [not null, default: true]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (id, business_id) [unique]
+  }
+}
+
+Table product_sizes {
+  id uuid [pk]
+  business_id uuid [not null]
+  product_id uuid [not null]
+  size_name varchar(30) [not null]
+  price numeric(10,2) [not null]
+  is_available boolean [not null, default: true]
+  indexes {
+    (product_id, size_name) [unique]
+    (id, product_id, business_id) [unique]
+  }
+}
+
+Table add_ons {
+  id uuid [pk]
+  business_id uuid [not null, ref: > businesses.id]
+  name varchar(80) [not null]
+  description text
+  is_available boolean [not null, default: true]
+  indexes {
+    (business_id, name) [unique]
+    (id, business_id) [unique]
+  }
+}
+
+Table product_add_ons {
+  business_id uuid [not null]
+  product_id uuid [pk]
+  add_on_id uuid [pk]
+  additional_price numeric(10,2) [not null]
+}
+
+Table promotions {
+  id uuid [pk]
+  business_id uuid [not null, ref: > businesses.id]
+  event_id uuid
+  name varchar(120) [not null]
+  description text
+  discount_type varchar(20) [not null]
+  discount_value numeric(10,2) [not null]
+  minimum_order_amount numeric(10,2) [not null, default: 0]
+  maximum_discount numeric(10,2)
+  usage_limit integer
+  start_date timestamptz [not null]
+  end_date timestamptz [not null]
+  is_active boolean [not null, default: true]
+  indexes {
+    (id, business_id) [unique]
+  }
+}
+
+Table orders {
+  id uuid [pk]
+  business_id uuid [not null, ref: > businesses.id]
+  customer_id uuid [not null, ref: > profiles.id]
+  promotion_id uuid
+  order_number varchar(30) [unique, not null]
+  order_status varchar(30) [not null, default: 'Pending']
+  payment_method varchar(30) [not null, default: 'cash_on_pickup']
+  payment_status varchar(20) [not null, default: 'unpaid']
+  subtotal numeric(10,2) [not null]
+  discount_amount numeric(10,2) [not null, default: 0]
+  total_amount numeric(10,2) [not null]
+  customer_notes text
+  inventory_deducted boolean [not null, default: false]
+  inventory_deducted_at timestamptz
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (id, business_id) [unique]
+  }
+}
+
+Table order_items {
+  id uuid [pk]
+  business_id uuid [not null]
+  order_id uuid [not null]
+  product_id uuid [not null]
+  product_size_id uuid [not null]
+  product_name_snapshot varchar(120) [not null]
+  size_name_snapshot varchar(30) [not null]
+  sugar_level varchar(20) [not null, default: '100%']
+  ice_level varchar(20) [not null, default: 'Regular Ice']
+  unit_price numeric(10,2) [not null]
+  quantity integer [not null]
+  indexes {
+    (id, business_id) [unique]
+  }
+}
+
+Table order_item_addons {
+  id uuid [pk]
+  business_id uuid [not null]
+  order_item_id uuid [not null]
+  add_on_id uuid [not null]
+  add_on_name_snapshot varchar(80) [not null]
+  additional_price numeric(10,2) [not null]
+  quantity integer [not null, default: 1]
+  indexes {
+    (order_item_id, add_on_id) [unique]
+  }
+}
+
+Table order_status_history {
+  id uuid [pk]
+  business_id uuid [not null]
+  order_id uuid [not null]
+  changed_by uuid [ref: > profiles.id]
+  old_status varchar(30)
+  new_status varchar(30) [not null]
+  notes text
+  created_at timestamptz [not null]
+}
+
+Table ingredients {
+  id uuid [pk]
+  business_id uuid [not null, ref: > businesses.id]
+  name varchar(100) [not null]
+  unit varchar(20) [not null]
+  current_stock numeric(10,2) [not null, default: 0]
+  reorder_level numeric(10,2) [not null, default: 0]
+  is_active boolean [not null, default: true]
+  updated_at timestamptz [not null]
+  indexes {
+    (business_id, name) [unique]
+    (id, business_id) [unique]
+  }
+}
+
+Table product_ingredients {
+  business_id uuid [not null]
+  product_id uuid [pk]
+  ingredient_id uuid [pk]
+  quantity_required numeric(10,2) [not null]
+}
+
+Table inventory_transactions {
+  id uuid [pk]
+  business_id uuid [not null]
+  ingredient_id uuid [not null]
+  performed_by uuid [ref: > profiles.id]
+  order_id uuid
+  transaction_type varchar(20) [not null]
+  quantity numeric(10,2) [not null]
+  reason text
+  created_at timestamptz [not null]
+}
+
+Table promotion_redemptions {
+  id uuid [pk]
+  business_id uuid [not null]
+  promotion_id uuid [not null]
+  customer_id uuid [not null, ref: > profiles.id]
+  order_id uuid [unique, not null]
+  discount_amount numeric(10,2) [not null]
+  status varchar(20) [not null, default: 'active', note: 'active | released']
+  redeemed_at timestamptz [not null]
+  released_at timestamptz
+  indexes {
+    (promotion_id, order_id) [unique]
+  }
+}
+
+Table profile_borders {
+  id uuid [pk]
+  business_id uuid [ref: > businesses.id, note: 'NULL = Global template; NOT NULL = Business design (ON DELETE RESTRICT)']
+  name varchar(100) [not null]
+  description text
+  image_url text [not null]
+  is_active boolean [not null, default: true]
+  created_by uuid [ref: > profiles.id]
+  created_at timestamptz [not null]
+}
+
+Table event_rewards {
+  id uuid [pk]
+  business_id uuid [not null]
+  event_id uuid [not null]
+  profile_border_id uuid [not null, ref: > profile_borders.id]
+  required_completed_orders integer [not null]
+  created_at timestamptz [not null]
+  indexes {
+    (event_id, profile_border_id) [unique]
+  }
+}
+
+Table user_borders {
+  user_id uuid [pk, ref: > profiles.id]
+  border_id uuid [pk, ref: > profile_borders.id]
+  event_reward_id uuid [ref: > event_rewards.id]
+  earned_at timestamptz [not null]
+}
+
+Table business_ownership_transfers {
+  id uuid [pk]
+  business_id uuid [not null, ref: > businesses.id]
+  from_owner_id uuid [not null, ref: > profiles.id]
+  to_user_id uuid [not null, ref: > profiles.id]
+  status varchar(20) [not null, default: 'pending', note: 'pending | accepted | declined | cancelled | expired']
+  notes text
+  requested_at timestamptz [not null]
+  expires_at timestamptz [not null]
+  responded_by uuid [ref: > profiles.id]
+  responded_at timestamptz
+}
+
+// Composite cross-business integrity references
+Ref: profiles.(id, equipped_border_id) > user_borders.(user_id, border_id)
+Ref: products.(category_id, business_id) > categories.(id, business_id)
+Ref: products.(event_id, business_id) > events.(id, business_id)
+Ref: product_sizes.(product_id, business_id) > products.(id, business_id)
+Ref: product_add_ons.(product_id, business_id) > products.(id, business_id)
+Ref: product_add_ons.(add_on_id, business_id) > add_ons.(id, business_id)
+Ref: promotions.(event_id, business_id) > events.(id, business_id)
+Ref: orders.(promotion_id, business_id) > promotions.(id, business_id)
+Ref: order_items.(order_id, business_id) > orders.(id, business_id)
+Ref: order_items.(product_size_id, product_id, business_id) > product_sizes.(id, product_id, business_id)
+Ref: order_item_addons.(order_item_id, business_id) > order_items.(id, business_id)
+Ref: order_item_addons.(add_on_id, business_id) > add_ons.(id, business_id)
+Ref: order_status_history.(order_id, business_id) > orders.(id, business_id)
+Ref: product_ingredients.(product_id, business_id) > products.(id, business_id)
+Ref: product_ingredients.(ingredient_id, business_id) > ingredients.(id, business_id)
+Ref: inventory_transactions.(ingredient_id, business_id) > ingredients.(id, business_id)
+Ref: inventory_transactions.(order_id, business_id) > orders.(id, business_id)
+Ref: promotion_redemptions.(promotion_id, business_id) > promotions.(id, business_id)
+Ref: promotion_redemptions.(order_id, business_id) > orders.(id, business_id)
+Ref: event_rewards.(event_id, business_id) > events.(id, business_id)
